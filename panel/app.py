@@ -13,6 +13,23 @@ app.add_middleware(SessionMiddleware, secret_key=AUTH['session_key'], max_age=36
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost'])
 env = Environment(loader=FileSystemLoader('/opt/vpn-panel'), autoescape=select_autoescape(['html']))
 import base64, io, pyotp, qrcode
+from qrcode.exceptions import DataOverflowError
+
+
+def connection_qr(url):
+    if not isinstance(url, str) or not url.startswith(('ss://', 'vless://')):
+        return ''
+    if len(url.encode('utf-8')) > 2331:
+        return ''
+    buf = io.BytesIO()
+    try:
+        qrcode.make(url, box_size=8, border=4).save(buf, format='PNG')
+    except DataOverflowError:
+        return ''
+    return base64.b64encode(buf.getvalue()).decode('ascii')
+
+
+env.filters['connection_qr'] = connection_qr
 statefile = Path('/var/lib/vpn-panel/totp.json')
 def persist(value):
     tmp = statefile.with_suffix('.tmp')

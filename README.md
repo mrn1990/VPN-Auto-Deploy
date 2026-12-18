@@ -77,3 +77,7 @@ To stop public HTTPS and its renewal timer while retaining local access, run `sy
 Open **SOCKS5 management → Change password**, enter the same new password twice and select **Save password**. Use printable text up to 255 UTF-8 bytes. The separate **Generate random password** button still creates a random password. Both actions update the restricted Dante account and the root-only credentials file, including both connection URLs. Treat this file as data, never as a shell script. Update client settings for future connections. The panel login and other VPN profiles are unchanged.
 
 For an existing installation, run `git pull --ff-only && bash install.sh panel` in the project directory as root. This restarts VPN Control and preserves its login.
+
+## Import an Outline or V2Ray connection on mobile
+
+Expand the chosen connection and click **Show QR Code** next to its copy button. Scan it in a compatible mobile client. Confirm the client name above the QR before importing. Close with **Close**, Escape or a click outside. Each QR contains the full private connection URL. The panel generates the image locally without contacting an external QR service. Use the copy button if your mobile client does not offer scanning.

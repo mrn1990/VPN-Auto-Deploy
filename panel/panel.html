@@ -1,6 +1,14 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VPN Control</title><style>
 *{box-sizing:border-box}body{margin:0;background:#101720;color:#e6edf4;font:15px system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:24px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #34485a;padding-bottom:18px;gap:12px}h1{font-size:26px;margin:0}h2{font-size:19px;margin:0 0 12px}p,small{color:#b4c3d1;line-height:1.5}.badge,.ok{color:#77d5b1}.warn{color:#ffcc8a}.bad{color:#ffa9a9}nav,.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:16px 0}a{color:#9bd9ff}nav a,button{padding:8px 12px;border:1px solid #34485a;border-radius:7px;background:#25384a;color:#e6edf4;text-decoration:none}button{cursor:pointer;font:inherit}button.primary{background:#77d5b1;color:#10271e;font-weight:600}.card,.metric{background:#1b2734;border:1px solid #34485a;border-radius:12px;padding:16px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}.metric{margin:0}.metric strong{display:block;font-size:23px;margin:6px 0}label{display:block;margin:10px 0 6px}input,textarea{width:100%;padding:10px;border:1px solid #34485a;border-radius:6px;background:#101720;color:#e6edf4}textarea{font:12px ui-monospace,monospace;min-height:64px;resize:vertical}details{padding:10px 0;border-top:1px solid #34485a}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}.login{max-width:400px;margin:12vh auto}.secret{margin:10px 0}@media(max-width:600px){main{padding:14px}}
+
+.qr-open{margin:6px 0 0 6px;color:#84e7c2}
+#qr-view{background:#1b2734;color:#e6edf4;border:1px solid #456076;border-radius:16px;padding:20px;width:min(440px,94vw);max-height:92dvh;text-align:center;overflow:auto}
+#qr-view::backdrop{background:rgba(3,10,18,.84)}
+#qr-view h2{overflow-wrap:anywhere;margin:8px 0 16px}
+#qr-image{display:block;width:min(100%,58vh);margin:auto;image-rendering:pixelated;background:white}
+#qr-view p{margin:12px auto;font-size:14px}
+#qr-view button{min-width:110px}
 </style></head><body><main>
 {% if page=='login' %}
 <div class="card login"><span class="badge">Private management</span><h1>VPN Control</h1><p>Sign in to manage your server.</p>{% if error %}<p class="bad">{{error}}</p>{% endif %}<form method="post" action="/login"><input type="hidden" name="csrf" value="{{csrf}}"><label>Username</label><input name="username" autocomplete="username" required maxlength="100"><label>Password</label><input name="password" type="password" autocomplete="current-password" required maxlength="256">{% if enabled %}<label>Google Authenticator</label><input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" autocomplete="one-time-code" required>{% endif %}<p><button class="primary">Sign in</button></p></form></div>
@@ -12,8 +20,14 @@
 <section class="card"><details><summary>Google Authenticator · {{ 'On' if enabled else 'Off' }}</summary><p>{{ 'Enter your password and a fresh code to disable two-step verification.' if enabled else 'Confirm your password to set up optional two-step verification.' }}</p><form method="post" action="/security"><input type="hidden" name="csrf" value="{{csrf}}"><label>Current password</label><input name="password" type="password" required autocomplete="current-password">{% if enabled %}<label>Google Authenticator</label><input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" autocomplete="one-time-code" required>{% endif %}<p><button class="primary" name="op" value="{{ 'disable' if enabled else 'start' }}">{{ 'Disable' if enabled else 'Set up' }}</button></p></form></details></section>
 {% if notice %}<p class="ok">{{notice}}</p>{% endif %}{% for key,msg in d.errors.items() %}<p class="warn">{{msg}}</p>{% endfor %}
 <section id="health" class="card"><h2>System overview</h2><div class="grid"><div class="metric">Available RAM<strong>{{d.health.get('ram_available','—')}} MB</strong><small>of {{d.health.get('ram_total','—')}} MB</small></div><div class="metric">Swap used<strong>{{d.health.get('swap_used','—')}} MB</strong><small>of {{d.health.get('swap_total','—')}} MB</small></div><div class="metric">Disk available<strong>{{d.health.get('disk_available','—')}} GB</strong><small>of {{d.health.get('disk_total','—')}} GB</small></div><div class="metric">Load average<strong>{{d.health.get('load','—')}}</strong><small>{{d.health.get('uptime','')}}</small></div></div><div class="row">{% for name,status in d.health.get('services',{}).items() %}<span>{{name}}: <b class="{{'ok' if status=='active' else 'bad'}}">{{status}}</b></span>{% endfor %}</div><pre>{{d.health.get('containers','')}}</pre><a href="/">Refresh dashboard</a></section>
-<section id="outline" class="card"><h2>Outline · {{d.outline_clients|length}} keys</h2><details><summary>Outline Manager connection</summary><div class="secret"><textarea readonly>{{manager}}</textarea><button type="button" onclick="copyPrevious(this)">Copy manager JSON</button></div></details>{% for client in d.outline_clients %}<details><summary>{{client.name}} · ID {{client.id}}</summary><div class="secret"><textarea readonly>{{client.url}}</textarea><button type="button" onclick="copyPrevious(this)">Copy access key</button></div></details>{% endfor %}<p>Manage key creation and deletion in Outline Manager.</p></section>
-<section id="v2ray" class="card"><h2>V2Ray · {{d.v2ray_clients|length}} configurations</h2>{% if panel_url %}<p><a href="{{panel_url}}" target="_blank" rel="noopener noreferrer">Open 3X-UI through SSH forwarding</a> · forward its port separately.</p>{% endif %}<details><summary>3X-UI installation credentials</summary><p>Installation-time credentials may be stale after rotation.</p><div class="secret"><textarea readonly>{{d.xui.get('XUI_USERNAME','')}}&#10;{{d.xui.get('XUI_PASSWORD','')}}</textarea><button type="button" onclick="copyPrevious(this)">Copy</button></div></details>{% for client in d.v2ray_clients %}<details><summary>{{client.name}}{% if not client.enabled %} · disabled{% endif %}</summary><div class="secret"><textarea readonly>{{client.url}}</textarea><button type="button" onclick="copyPrevious(this)">Copy configuration</button></div></details>{% endfor %}<p class="warn">The existing 3X-UI HTTP endpoint must be secured separately.</p></section>
+<section id="outline" class="card"><h2>Outline · {{d.outline_clients|length}} keys</h2><details><summary>Outline Manager connection</summary><div class="secret"><textarea readonly>{{manager}}</textarea><button type="button" onclick="copyPrevious(this)">Copy manager JSON</button></div></details>{% for client in d.outline_clients %}<details><summary>{{client.name}} · ID {{client.id}}</summary><div class="secret"><textarea readonly>{{client.url}}</textarea><button type="button" onclick="copyPrevious(this)">Copy access key</button>
+{% set png = client.url|connection_qr %}
+{% if png %}<button type="button" class="qr-open" aria-haspopup="dialog" aria-controls="qr-view" data-label="Outline · {{client.name}}" data-qr="{{png}}">Show QR Code</button>
+{% else %}<small>QR unavailable. Copy the link instead.</small>{% endif %}</div></details>{% endfor %}<p>Manage key creation and deletion in Outline Manager.</p></section>
+<section id="v2ray" class="card"><h2>V2Ray · {{d.v2ray_clients|length}} configurations</h2>{% if panel_url %}<p><a href="{{panel_url}}" target="_blank" rel="noopener noreferrer">Open 3X-UI through SSH forwarding</a> · forward its port separately.</p>{% endif %}<details><summary>3X-UI installation credentials</summary><p>Installation-time credentials may be stale after rotation.</p><div class="secret"><textarea readonly>{{d.xui.get('XUI_USERNAME','')}}&#10;{{d.xui.get('XUI_PASSWORD','')}}</textarea><button type="button" onclick="copyPrevious(this)">Copy</button></div></details>{% for client in d.v2ray_clients %}<details><summary>{{client.name}}{% if not client.enabled %} · disabled{% endif %}</summary><div class="secret"><textarea readonly>{{client.url}}</textarea><button type="button" onclick="copyPrevious(this)">Copy configuration</button>
+{% set png = client.url|connection_qr %}
+{% if png %}<button type="button" class="qr-open" aria-haspopup="dialog" aria-controls="qr-view" data-label="V2Ray · {{client.name}}" data-qr="{{png}}">Show QR Code</button>
+{% else %}<small>QR unavailable. Copy the link instead.</small>{% endif %}</div></details>{% endfor %}<p class="warn">The existing 3X-UI HTTP endpoint must be secured separately.</p></section>
 <section id="socks" class="card"><h2>SOCKS5 management</h2>
 {% if socks_notice %}<p role="status">{{socks_notice}}</p>{% endif %}<p>Host: {{d.socks.get('SOCKS_HOST','—')}} · Port: {{d.socks.get('SOCKS_PORT','—')}} · Username: {{d.socks.get('SOCKS_USER','—')}}</p><details><summary>Credentials and connection URLs</summary>{% for name in ['SOCKS_PASSWORD','SOCKS5_URL','SOCKS5H_URL'] %}<div class="secret"><label>{{name}}</label><textarea readonly>{{d.socks.get(name,'')}}</textarea><button type="button" onclick="copyPrevious(this)">Copy</button></div>{% endfor %}</details>
 <details><summary>Change password</summary>
@@ -27,4 +41,30 @@
 <p><button class="primary" name="action" value="set_socks_password">Save password</button></p>
 </form></details>
 <div class="row"><form method="post" action="/action" onsubmit="return confirm('Restart SOCKS5? Existing connections may drop.')"><input type="hidden" name="csrf" value="{{csrf}}"><button name="action" value="restart_socks">Restart service</button></form><form method="post" action="/action" onsubmit="return confirm('Generate a new password? Existing credentials will stop working.')"><input type="hidden" name="csrf" value="{{csrf}}"><button name="action" value="rotate_socks">Generate random password</button></form></div><p class="warn">SOCKS5 does not encrypt credentials. Use an encrypted tunnel.</p></section>
-{% endif %}</main><script>async function copyPrevious(btn){const t=btn.previousElementSibling;try{await navigator.clipboard.writeText(t.value);btn.textContent='Copied'}catch(e){t.focus();t.select();btn.textContent='Select and copy'}}</script></body></html>
+<dialog id="qr-view" aria-labelledby="qr-title">
+<span class="badge">Scan to connect</span>
+<h2 id="qr-title"></h2>
+<img id="qr-image" alt="Private connection QR code">
+<p>Scan in your mobile client. Keep this code private.</p>
+<form method="dialog"><button class="primary" autofocus>Close</button></form>
+</dialog>
+{% endif %}</main><script>
+const viewer=document.getElementById('qr-view');
+if(viewer){
+  const image=document.getElementById('qr-image');
+  for(const button of document.querySelectorAll('.qr-open')){
+    button.addEventListener('click',()=>{
+      document.getElementById('qr-title').textContent=button.dataset.label;
+      image.src='data:image/png;base64,'+button.dataset.qr;
+      viewer.showModal();
+    });
+  }
+  viewer.addEventListener('close',()=>image.removeAttribute('src'));
+  viewer.addEventListener('click',event=>{
+    if(event.target!==viewer)return;
+    const r=viewer.getBoundingClientRect();
+    if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)viewer.close();
+  });
+  window.addEventListener('pagehide',()=>{if(viewer.open)viewer.close()});
+}
+async function copyPrevious(btn){const t=btn.previousElementSibling;try{await navigator.clipboard.writeText(t.value);btn.textContent='Copied'}catch(e){t.focus();t.select();btn.textContent='Select and copy'}}</script></body></html>
