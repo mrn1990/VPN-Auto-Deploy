@@ -1,0 +1,11 @@
+*.env
+*.db
+*.sqlite*
+*.pem
+*.key
+*credentials*
+vpn-report*
+access.txt
+auth.json
+__pycache__/
+.venv/
