@@ -11,16 +11,16 @@ MARKER = Path('/etc/socks5-installer.user')
 
 def kv(path, sep='='):
     data = {}
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding='utf-8').splitlines():
         if sep in line and not line.startswith('#'):
             key, val = line.split(sep, 1)
-            if sep == '=' and len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+            if path != SOCKS and sep == '=' and len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
                 val = val[1:-1]
             data[key] = val
     return data
 
 def run(*args, check=True, input=None):
-    return subprocess.run(args, text=True, capture_output=True, input=input, timeout=15, check=check).stdout.strip()
+    return subprocess.run(args, text=True, encoding='utf-8', capture_output=True, input=input, timeout=15, check=check).stdout.strip()
 
 def outline_call(info):
     url = urlsplit(info['apiUrl'])
@@ -116,7 +116,12 @@ def snapshot():
         result['xui'].pop('XUI_API_TOKEN',None)
     return result
 
-def rotate_socks():
+def rotate_socks(password=None):
+    if password is None:
+        password = secrets.token_hex(16)
+    if (not isinstance(password,str) or not password.strip() or
+            not password.isprintable() or len(password.encode('utf-8')) > 255):
+        raise ValueError('Invalid SOCKS5 password')
     info = kv(SOCKS)
     user = MARKER.read_text().strip()
     if user != 'mrn' or info['SOCKS_USER'] != user:
@@ -125,7 +130,6 @@ def rotate_socks():
     if account.pw_uid == 0 or account.pw_shell != '/usr/sbin/nologin' or account.pw_gid != grp.getgrnam('socks5users').gr_gid:
         raise RuntimeError('Account is not restricted')
     old = info['SOCKS_PASSWORD']
-    password = secrets.token_hex(16)
     host,port = info['SOCKS_HOST'],int(info['SOCKS_PORT'])
     if not 1024 <= port <= 65535 or any(x in host for x in '\r\n /@'):
         raise ValueError('Invalid metadata')
@@ -134,7 +138,7 @@ def rotate_socks():
     fd,tmp = tempfile.mkstemp(prefix='.socks5-',dir='/root')
     changed = False
     try:
-        with os.fdopen(fd,'w') as f:
+        with os.fdopen(fd,'w',encoding='utf-8') as f:
             f.write(''.join(f'{k}={v}\n' for k,v in new.items()))
             f.flush()
             os.fsync(f.fileno())
@@ -153,7 +157,12 @@ def rotate_socks():
 def main():
     if os.geteuid()!=0:
         raise RuntimeError('Root required')
-    action = json.loads(sys.stdin.read(1024))['action']
+    payload = json.loads(sys.stdin.read(4096))
+    action = payload['action']
+    if action=='set_socks_password':
+        if not isinstance(payload.get('password'), str):
+            raise ValueError('Password required')
+        return rotate_socks(payload['password'])
     if action=='snapshot':
         return snapshot()
     if action=='restart_socks':

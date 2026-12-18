@@ -114,8 +114,11 @@ async def form(request):
     except (UnicodeError,ValueError):
         return {}
 
-def bridge(action):
-    result = subprocess.run(['/usr/bin/sudo','-n','/usr/local/sbin/vpn-panel-helper'], input=json.dumps({'action':action}),text=True,capture_output=True,timeout=55,check=True)
+def bridge(action, password=None):
+    payload = {'action':action}
+    if action == 'set_socks_password':
+        payload['password'] = password
+    result = subprocess.run(['/usr/bin/sudo','-n','/usr/local/sbin/vpn-panel-helper'], input=json.dumps(payload),text=True,capture_output=True,timeout=55,check=True)
     return json.loads(result.stdout)
 
 @app.get('/login',response_class=HTMLResponse)
@@ -167,7 +170,7 @@ def dashboard(request:Request):
     except (KeyError,ValueError):
         pass
     manager = json.dumps({'apiUrl':data['outline'].get('apiUrl',''),'certSha256':data['outline'].get('certSha256','')},ensure_ascii=False)
-    return render(request,'dashboard',d=data,panel_url=panel_url,manager=manager,notice=request.session.pop('notice',''))
+    return render(request,'dashboard',d=data,socks_notice=request.session.pop('socks_notice',''),panel_url=panel_url,manager=manager,notice=request.session.pop('notice',''))
 
 @app.post('/action')
 async def action(request:Request):
@@ -180,6 +183,21 @@ async def action(request:Request):
     if op=='logout':
         request.session.clear()
         return RedirectResponse('/login',status_code=303)
+    if op == 'set_socks_password':
+        password = fields.get('socks_password','')
+        if not password.strip() or not password.isprintable() or len(password.encode('utf-8')) > 255:
+            msg = 'Enter a nonblank printable password of at most 255 UTF-8 bytes.'
+        elif password != fields.get('socks_confirm'):
+            msg = 'Passwords do not match. Please try again.'
+        else:
+            msg = 'Password change failed. Check the SOCKS5 account on the server.'
+            try:
+                if bridge(op,password).get('ok'):
+                    msg = 'SOCKS5 password saved. Update your clients using the new connection URLs.'
+            except (subprocess.SubprocessError, OSError, ValueError):
+                pass
+        request.session['socks_notice'] = msg
+        return RedirectResponse('/#socks',status_code=303)
     if op not in ('restart_socks','rotate_socks'):
         return PlainTextResponse('Invalid action',status_code=400)
     try:

@@ -71,3 +71,9 @@ systemctl status vpn-control-tls vpn-cert-renew.timer
 Open `https://<server-ip>:8443/`. The renewal timer checks every six hours and restarts the HTTPS service after renewal. For an existing installation, use `bash install.sh panel` to upgrade the local panel. The HTTPS installer is for initial setup only.
 
 To stop public HTTPS and its renewal timer while retaining local access, run `systemctl disable --now vpn-cert-renew.timer vpn-control-tls`. Review 3X-UI exposure separately. SOCKS5 itself does not encrypt credentials.
+
+## Change the SOCKS5 password
+
+Open **SOCKS5 management → Change password**, enter the same new password twice and select **Save password**. Use printable text up to 255 UTF-8 bytes. The separate **Generate random password** button still creates a random password. Both actions update the restricted Dante account and the root-only credentials file, including both connection URLs. Treat this file as data, never as a shell script. Update client settings for future connections. The panel login and other VPN profiles are unchanged.
+
+For an existing installation, run `git pull --ff-only && bash install.sh panel` in the project directory as root. This restarts VPN Control and preserves its login.
