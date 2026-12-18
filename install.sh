@@ -2,6 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 case "${1:-check}" in
+fresh)
+ shift
+ exec /usr/bin/python3 -I fresh.py "$@"
+ ;;
 check)
  for f in /opt/outline/access.txt /etc/x-ui/install-result.env /root/socks5-credentials.txt /etc/socks5-installer.user; do
    test -s "$f" || { echo "Missing $f"; exit 1; }

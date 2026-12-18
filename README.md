@@ -1,8 +1,34 @@
 # VPN-Auto-Deploy
 
-VPN Control **0.3** adds optional Google Authenticator verification and a separate HTTPS endpoint for an existing Ubuntu 24.04 VPN server. It does not provision Outline, 3X-UI/Xray or Dante on a fresh machine.
+## Fresh Ubuntu 24.04 installation
 
-## Install or upgrade the panel
+Use a **new, disposable Ubuntu Server 24.04 VPS** (amd64 or arm64, systemd, Python 3.12, iproute2, Ubuntu Universe and a public IPv4). This is a first-install path, not an upgrade. It has offline tests but has not yet been validated end to end on a clean VPS. Keep console access and take a snapshot before starting.
+
+Run as root, replacing the example address with the new server's actual public IPv4. Review the [Let’s Encrypt terms](https://letsencrypt.org/repository/) first. The HTTPS command accepts those terms, requests a publicly logged IP certificate without a contact email and makes VPN Control reachable from the internet. Use `--local-only` instead of `--agree-tos` to skip public HTTPS and certificate registration.
+
+```bash
+apt-get update && apt-get install -y git ca-certificates && git clone --depth 1 https://github.com/mrn1990/VPN-Auto-Deploy.git /root/VPN-Auto-Deploy && bash /root/VPN-Auto-Deploy/install.sh fresh 192.0.2.1 --agree-tos
+```
+
+From an existing trusted checkout, the shorter command is `bash install.sh fresh PUBLIC_IPV4 --agree-tos`. Append `--check` for preflight only. The installer refuses recognized existing installations, conflicting port bindings and account collisions. It does not change the SSH port, configure swap or relax firewall rules. Docker manages its own networking.
+
+| Component | New installation defaults |
+| --- | --- |
+| Outline | Seven named keys (01–07) on TCP/UDP 50444. Management API on TCP 50443. Restrict its network access to trusted administrators. |
+| 3X-UI v3.12.0 / Xray | Nine VLESS TCP REALITY profiles (01–09) on TCP 443. Local administration on 127.0.0.1:60148 via SSH forwarding. |
+| Dante | Authenticated TCP SOCKS5 on 56996. Restrict to trusted clients. SOCKS5 does not encrypt credentials. |
+| VPN Control 0.3 | Local TCP 8765. Optional Google Authenticator enrollment after login. |
+| HTTPS mode | Public TCP 8443, plus inbound TCP 80 for short-lived certificate issuance and renewal. Keep TCP 80 free. |
+
+Allow required traffic in the provider firewall. No external reachability test is performed. Downloads need access to Ubuntu repositories, GitHub, PyPI, Docker Hub and Quay. The Outline installer and 3X-UI archives are checksum verified. Outline uses its upstream container update policy.
+
+The installer checks Outline inventory, Xray's listening port, SOCKS5 authentication, the management bridge, panel self-tests and (when requested) HTTPS with the renewal timer. It does not test client traffic from another network. After completion, read `/root/vpn-panel-credentials.txt` privately on the host. Open `https://PUBLIC_IPV4:8443/` or use the SSH tunnel below. Never post credentials or the contents of the Outline and 3X-UI installation files.
+
+**Failure handling:** Installation is not transactional. If a stage fails, earlier services may remain active. Inspect the reported stage and private service logs. For a full retry restore the clean snapshot first. If only certificate issuance failed, correct port 80 or DNS/network access and follow the HTTPS steps below without recreating users or keys.
+
+Run `python3 test_fresh.py` for offline tests. On a new test VPS, verify access from an external client, restart the VPS and repeat the service checks before relying on it.
+
+## Install or upgrade only the panel on an existing stack
 
 Run the following on the server as root from a trusted checkout. Back up the current panel files and configuration first. The installer preserves an existing matched authentication and credentials file pair. Upgrading signs out existing sessions.
 
