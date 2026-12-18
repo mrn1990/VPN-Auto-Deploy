@@ -12,7 +12,75 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(SessionMiddleware, secret_key=AUTH['session_key'], max_age=3600, same_site='strict', session_cookie='vpn_panel_session')
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost'])
 env = Environment(loader=FileSystemLoader('/opt/vpn-panel'), autoescape=select_autoescape(['html']))
+import base64, io, pyotp, qrcode
+statefile = Path('/var/lib/vpn-panel/totp.json')
+def persist(value):
+    tmp = statefile.with_suffix('.tmp')
+    tmp.write_text(json.dumps(value))
+    tmp.chmod(0o600)
+    tmp.replace(statefile)
+    return value
+
+state = json.loads(statefile.read_text()) if statefile.exists() else persist(dict(secret='',epoch=secrets.token_hex(16),last=-1))
+pending = {}
 failed = []
+changes = []
+
+def signed_in(request):
+    return request.session.get('auth') == state['epoch']
+
+def valid_code(secret,code,last):
+    step = int(time.time())//30
+    if len(code)==6 and code.isascii() and code.isdigit():
+        totp = pyotp.TOTP(secret)
+        for t in (step,step-1,step+1):
+            if t>last and hmac.compare_digest(totp.at(t*30),code):
+                return t
+    return None
+
+def password_ok(fields):
+    check = hashlib.pbkdf2_hmac('sha256',fields.get('password','').encode(),bytes.fromhex(AUTH['salt']),600000).hex()
+    return hmac.compare_digest(check,AUTH['password_hash'])
+
+@app.post('/security')
+async def security(request:Request):
+    global state
+    fields=await form(request)
+    if not signed_in(request) or not hmac.compare_digest(fields.get('csrf','').encode(),csrf(request).encode()):
+        return PlainTextResponse('Session expired',403)
+    now=time.monotonic()
+    changes[:]=[t for t in changes if now-t<60]
+    if len(changes)>=5:
+        return PlainTextResponse('Retry in one minute.',429)
+    changes.append(now)
+    op=fields.get('op')
+    key=csrf(request)
+    def setup(secret,error=''):
+        buf=io.BytesIO()
+        qrcode.make(pyotp.TOTP(secret).provisioning_uri(name=AUTH['username'],issuer_name='VPN Control'),box_size=6).save(buf,format='PNG')
+        return render(request,'setup',qr=base64.b64encode(buf.getvalue()).decode(),error=error)
+    if op=='start' and not state['secret'] and password_ok(fields):
+        secret=pyotp.random_base32()
+        pending.clear()
+        pending[key]=(secret,now+300)
+        return setup(secret)
+    if op=='enable' and not state['secret'] and key in pending and pending[key][1]>now:
+        secret=pending[key][0]
+        step=valid_code(secret,fields.get('code',''),-1)
+        if step is None:
+            return setup(secret,'Incorrect code. Try again.')
+    elif op=='disable' and state['secret'] and password_ok(fields) and valid_code(state['secret'],fields.get('code',''),state['last']) is not None:
+        secret,step='',-1
+    else:
+        request.session['notice']='Check your password and a fresh code, or start setup again.'
+        return RedirectResponse('/',303)
+    state=persist(dict(secret=secret,last=step,epoch=secrets.token_hex(16)))
+    pending.clear()
+    changes.clear()
+    request.session.clear()
+    request.session['auth']=state['epoch']
+    request.session['notice']='Two-step verification enabled.' if secret else 'Two-step verification disabled.'
+    return RedirectResponse('/',303)
 
 def csrf(request):
     if 'csrf' not in request.session:
@@ -20,7 +88,7 @@ def csrf(request):
     return request.session['csrf']
 
 def render(request,page,**values):
-    return HTMLResponse(env.get_template('panel.html').render(page=page,csrf=csrf(request),**values))
+    return HTMLResponse(env.get_template('panel.html').render(page=page,enabled=bool(state['secret']),csrf=csrf(request),**values))
 
 @app.middleware('http')
 async def headers(request,call_next):
@@ -30,7 +98,7 @@ async def headers(request,call_next):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['Referrer-Policy'] = 'no-referrer'
-    response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; connect-src 'self'"
+    response.headers['Content-Security-Policy'] = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; connect-src 'self'"
     return response
 
 async def form(request):
@@ -52,32 +120,38 @@ def bridge(action):
 
 @app.get('/login',response_class=HTMLResponse)
 def login_page(request:Request):
-    if request.session.get('auth'):
+    if signed_in(request):
         return RedirectResponse('/',status_code=303)
     return render(request,'login')
 
 @app.post('/login')
 async def login(request:Request):
+    global state
     fields = await form(request)
-    if not hmac.compare_digest(fields.get('csrf',''),csrf(request)):
+    if not hmac.compare_digest(fields.get('csrf','').encode(),csrf(request).encode()):
         return PlainTextResponse('Invalid request',status_code=403)
     now = time.monotonic()
     failed[:] = [t for t in failed if now-t<60]
     if len(failed)>=5:
         return render(request,'login',error='Too many attempts. Retry in one minute.')
-    check = hashlib.pbkdf2_hmac('sha256',fields.get('password','').encode(),bytes.fromhex(AUTH['salt']),600000).hex()
-    if not (hmac.compare_digest(fields.get('username','').encode(),AUTH['username'].encode()) and hmac.compare_digest(check,AUTH['password_hash'])):
+    if not (password_ok(fields) and hmac.compare_digest(fields.get('username','').encode(),AUTH['username'].encode())):
         failed.append(now)
         return render(request,'login',error='Invalid credentials.')
+    if state['secret']:
+        step=valid_code(state['secret'],fields.get('code',''),state['last'])
+        if step is None:
+            failed.append(now)
+            return render(request,'login',error='Invalid credentials or expired code.')
+        state=persist(dict(state,last=step))
     failed.clear()
     request.session.clear()
-    request.session['auth'] = True
+    request.session['auth'] = state['epoch']
     csrf(request)
     return RedirectResponse('/',status_code=303)
 
 @app.get('/',response_class=HTMLResponse)
 def dashboard(request:Request):
-    if not request.session.get('auth'):
+    if not signed_in(request):
         return RedirectResponse('/login',status_code=303)
     try:
         data = bridge('snapshot')
@@ -97,10 +171,10 @@ def dashboard(request:Request):
 
 @app.post('/action')
 async def action(request:Request):
-    if not request.session.get('auth'):
+    if not signed_in(request):
         return PlainTextResponse('Unauthorized',status_code=401)
     fields = await form(request)
-    if not hmac.compare_digest(fields.get('csrf',''),csrf(request)):
+    if not hmac.compare_digest(fields.get('csrf','').encode(),csrf(request).encode()):
         return PlainTextResponse('Invalid request',status_code=403)
     op = fields.get('action')
     if op=='logout':

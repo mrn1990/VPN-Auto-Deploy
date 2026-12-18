@@ -14,7 +14,7 @@ if ss -H -ltn 'sport = :8765' | grep -q . && ! systemctl is-active --quiet vpn-p
 fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y python3-fastapi python3-uvicorn python3-jinja2 python3-itsdangerous sudo curl
+apt-get install -y python3-pyotp python3-qrcode python3-pil python3-fastapi python3-uvicorn python3-jinja2 python3-itsdangerous sudo curl
 if ! id vpn-panel >/dev/null 2>&1; then
     useradd --system --user-group --no-create-home --shell /usr/sbin/nologin vpn-panel
 fi
@@ -59,6 +59,8 @@ Description=VPN Control local management panel
 After=network.target docker.service x-ui.service danted.service
 [Service]
 Type=simple
+StateDirectory=vpn-panel
+StateDirectoryMode=0700
 User=vpn-panel
 Group=vpn-panel
 WorkingDirectory=/opt/vpn-panel
@@ -82,8 +84,8 @@ if [[ $ready != 1 ]]; then
     systemctl status vpn-panel --no-pager || true
     exit 1
 fi
-printf '\n=== VPN CONTROL v0.1 ===\n'
-cat /root/vpn-panel-credentials.txt
+printf '\n=== VPN CONTROL v0.3 ===\n'
+
 printf 'Forward local TCP 8765 to remote 127.0.0.1:8765 over SSH.\n'
 printf 'For 3X-UI, separately forward its panel port to remote localhost.\n'
 printf 'Credentials file: /root/vpn-panel-credentials.txt (private)\n'
