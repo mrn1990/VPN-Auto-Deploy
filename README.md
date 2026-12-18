@@ -1,12 +1,12 @@
 # VPN-Auto-Deploy
 
-Private Ubuntu 24.04 project for Outline, 3X-UI/Xray, Dante SOCKS5 and VPN Control.
+Ubuntu 24.04 project for Outline, 3X-UI/Xray, Dante SOCKS5 and VPN Control.
 
 ## VPN Control v0.1 (existing configured server)
 
-Clone the private repository with an authorized GitHub credential. For HTTPS cloning, use a fine-grained token limited to this repository with read-only Contents access, entered at the password prompt, never in the command or URL.
+Clone the public repository without GitHub authentication.
 
-    git -c credential.helper= clone https://github.com/mrn1990/VPN-Auto-Deploy.git
+    git clone https://github.com/mrn1990/VPN-Auto-Deploy.git
     cd VPN-Auto-Deploy
     sudo bash install-vpn-panel.sh
 
@@ -18,8 +18,8 @@ Features: live service and resource snapshot, Outline Manager JSON and access ke
 
 ## Defaults
 - SSH: 46996; swap: 2 GiB; UFW activation omitted.
-- Outline keys: Mohammad, SH, BAB, Mad Aki, B SH, M SH, M Azar.
-- V2Ray clients: Mohammad-iPhone, Mohammad-TV, Mohammad-Windows, SH, BAB, Mad-Aki, B-SH, M-SH, M-Azar; VLESS REALITY TCP 443.
+- Outline keys: 01 through 07 (numeric names; configurable locally).
+- V2Ray clients: 01 through 09 (numeric names; configurable locally); VLESS REALITY TCP 443.
 - SOCKS5: mrn, TCP 56996.
 
 ## Status and security
