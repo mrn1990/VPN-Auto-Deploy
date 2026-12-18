@@ -13,7 +13,7 @@ check)
  python3 -m compileall -q panel
  systemctl is-active docker x-ui danted
  ;;
-panel) bash install-vpn-panel.sh ;;
+panel) shift; bash install-vpn-panel.sh "$@" ;;
 https)
  test "$#" = 4 || { echo 'https SERVER_IP FULLCHAIN KEY'; exit 2; }
  test "$(id -u)" = 0

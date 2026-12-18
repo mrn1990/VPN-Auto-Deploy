@@ -1,5 +1,6 @@
 """First installation only. Never reuse a partially configured host implicitly."""
 import argparse
+import runpy
 import hashlib
 import http.client
 import ipaddress
@@ -82,7 +83,7 @@ def preflight(ip, https):
     for line in run('ss', '-H', '-lntu').splitlines():
         p = line.split()[4].rsplit(':',1)[-1]
         require(not p.isdigit() or int(p) not in ports, 'Port already occupied: ' + p)
-    require(all((ROOT/f).is_file() for f in ('panel/app.py','panel/panel.html',
+    require(all((ROOT/f).is_file() for f in ('panel_admin.py','panel/app.py','panel/panel.html',
             'panel/helper.py','panel/gateway.py','install-vpn-panel.sh','install.sh')),
             'Incomplete checkout.')
     return arch
@@ -297,6 +298,10 @@ def certify(ip):
         f'https://{ip}:8443/login','-o','/dev/null')
 
 
+def ask_admin():
+    return runpy.run_path(str(ROOT/'panel_admin.py'))['prompt']()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ip',help='Public IPv4 of the new Ubuntu 24.04 host')
@@ -309,6 +314,7 @@ def main():
     if args.check:
         print('Preflight passed. External port reachability is not checked.')
         return
+    auth = ask_admin()
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix='vpn-install-',dir='/root') as tmp:
         work = Path(tmp)
@@ -317,7 +323,7 @@ def main():
         configure_xui(work,arch)
         configure_socks(args.ip)
         phase('VPN Control and authentication self-test')
-        run('bash','install.sh','panel',cwd=ROOT,timeout=1200)
+        run('bash','install.sh','panel','--prepared',data=json.dumps(auth),cwd=ROOT,timeout=1200)
         run('python3','test.py',cwd=ROOT)
         run('bash','install.sh','check',cwd=ROOT)
         run('systemctl','is-active','vpn-panel')
@@ -328,7 +334,7 @@ def main():
             certify(args.ip)
     print('Verified 7 Outline keys, 9 VLESS configurations and SOCKS5 authentication.')
     print('Panel:', f'https://{args.ip}:8443/' if args.agree_tos else 'http://127.0.0.1:8765/ via SSH')
-    print('Private credentials on server: /root/vpn-panel-credentials.txt')
+    print('VPN Control username: admin (use the password you chose)')
 
 
 if __name__ == '__main__':

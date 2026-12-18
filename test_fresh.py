@@ -63,7 +63,7 @@ class FreshTests(unittest.TestCase):
             mocks={k:Mock(side_effect=lambda *a,key=k: calls.append(key)) for k in
                    ('prepare','configure_outline','configure_xui','configure_socks','certify')}
             with patch.dict(fresh,**mocks,preflight=Mock(return_value='amd64'),
-                            os=Mock(),run=fake_run), \
+                            os=Mock(),ask_admin=Mock(return_value={}),run=fake_run), \
                  patch.object(sys,'argv',['fresh.py','1.1.1.1',mode]):
                 tmp=MagicMock()
                 tmp.TemporaryDirectory.return_value.__enter__.return_value='mock'

@@ -22,7 +22,7 @@ From an existing trusted checkout, the shorter command is `bash install.sh fresh
 
 Allow required traffic in the provider firewall. No external reachability test is performed. Downloads need access to Ubuntu repositories, GitHub, PyPI, Docker Hub and Quay. The Outline installer and 3X-UI archives are checksum verified. Outline uses its upstream container update policy.
 
-The installer checks Outline inventory, Xray's listening port, SOCKS5 authentication, the management bridge, panel self-tests and (when requested) HTTPS with the renewal timer. It does not test client traffic from another network. After completion, read `/root/vpn-panel-credentials.txt` privately on the host. Open `https://PUBLIC_IPV4:8443/` or use the SSH tunnel below. Never post credentials or the contents of the Outline and 3X-UI installation files.
+The installer checks Outline inventory, Xray's listening port, SOCKS5 authentication, the management bridge, panel self-tests and (when requested) HTTPS with the renewal timer. It does not test client traffic from another network. Use an interactive terminal. Before provisioning, choose and confirm the password for VPN Control user `admin`. There is no character composition rule. Only a salted verifier is retained. The private account note does not contain your chosen password. Open `https://PUBLIC_IPV4:8443/` or use the SSH tunnel below. Never post credentials or the contents of the Outline and 3X-UI installation files.
 
 **Failure handling:** Installation is not transactional. If a stage fails, earlier services may remain active. Inspect the reported stage and private service logs. For a full retry restore the clean snapshot first. If only certificate issuance failed, correct port 80 or DNS/network access and follow the HTTPS steps below without recreating users or keys.
 
@@ -43,6 +43,10 @@ python3 test.py
 The check expects the existing service configuration and active Docker, x-ui and danted units. The test uses a temporary account and temporary storage. The panel binds to `127.0.0.1:8765`. For private access, forward this port over SSH and open `http://127.0.0.1:8765/` locally. Keep `/root/vpn-panel-credentials.txt` private.
 
 The dashboard displays server resources, Outline keys, VLESS links and SOCKS5 settings. Manage Outline keys in Outline Manager and V2Ray clients in 3X-UI. Forward the 3X-UI port separately. The HTTPS endpoint below covers VPN Control only.
+
+### Existing installations and login errors
+
+Run `git pull --ff-only && bash install.sh panel` as root from this checkout to apply the browser login fix without changing credentials. To switch an existing panel to **admin** and choose a new password instead, run `git pull --ff-only && bash install.sh panel --reset-admin`. The latter replaces the previous credential note, rotates the session key and retains any active Google Authenticator setting. Neither command reruns fresh provisioning. Close any old login form and load the HTTPS login page again.
 
 ## Optional two-step verification
 
