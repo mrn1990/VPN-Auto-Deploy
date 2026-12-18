@@ -1,0 +1,116 @@
+import hashlib, hmac, json, secrets, subprocess, time
+from pathlib import Path
+from urllib.parse import parse_qs
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, PlainTextResponse
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from starlette.middleware.sessions import SessionMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+AUTH = json.loads(Path('/etc/vpn-panel/auth.json').read_text())
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(SessionMiddleware, secret_key=AUTH['session_key'], max_age=3600, same_site='strict', session_cookie='vpn_panel_session')
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost'])
+env = Environment(loader=FileSystemLoader('/opt/vpn-panel'), autoescape=select_autoescape(['html']))
+failed = []
+
+def csrf(request):
+    if 'csrf' not in request.session:
+        request.session['csrf'] = secrets.token_urlsafe(32)
+    return request.session['csrf']
+
+def render(request,page,**values):
+    return HTMLResponse(env.get_template('panel.html').render(page=page,csrf=csrf(request),**values))
+
+@app.middleware('http')
+async def headers(request,call_next):
+    response = await call_next(request)
+    response.headers['Cache-Control'] = 'no-store'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['X-Frame-Options'] = 'DENY'
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; connect-src 'self'"
+    return response
+
+async def form(request):
+    if not request.headers.get('content-type','').startswith('application/x-www-form-urlencoded'):
+        return {}
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body)>8192:
+            return {}
+    try:
+        return {k:v[0] for k,v in parse_qs(body.decode(),max_num_fields=10).items()}
+    except (UnicodeError,ValueError):
+        return {}
+
+def bridge(action):
+    result = subprocess.run(['/usr/bin/sudo','-n','/usr/local/sbin/vpn-panel-helper'], input=json.dumps({'action':action}),text=True,capture_output=True,timeout=55,check=True)
+    return json.loads(result.stdout)
+
+@app.get('/login',response_class=HTMLResponse)
+def login_page(request:Request):
+    if request.session.get('auth'):
+        return RedirectResponse('/',status_code=303)
+    return render(request,'login')
+
+@app.post('/login')
+async def login(request:Request):
+    fields = await form(request)
+    if not hmac.compare_digest(fields.get('csrf',''),csrf(request)):
+        return PlainTextResponse('Invalid request',status_code=403)
+    now = time.monotonic()
+    failed[:] = [t for t in failed if now-t<60]
+    if len(failed)>=5:
+        return render(request,'login',error='Too many attempts. Retry in one minute.')
+    check = hashlib.pbkdf2_hmac('sha256',fields.get('password','').encode(),bytes.fromhex(AUTH['salt']),600000).hex()
+    if not (hmac.compare_digest(fields.get('username','').encode(),AUTH['username'].encode()) and hmac.compare_digest(check,AUTH['password_hash'])):
+        failed.append(now)
+        return render(request,'login',error='Invalid credentials.')
+    failed.clear()
+    request.session.clear()
+    request.session['auth'] = True
+    csrf(request)
+    return RedirectResponse('/',status_code=303)
+
+@app.get('/',response_class=HTMLResponse)
+def dashboard(request:Request):
+    if not request.session.get('auth'):
+        return RedirectResponse('/login',status_code=303)
+    try:
+        data = bridge('snapshot')
+    except Exception:
+        data = {'errors':{'helper':'Management bridge unavailable.'},'health':{},'outline':{},'outline_clients':[],'xui':{},'v2ray_clients':[],'socks':{}}
+    xui = data.get('xui',{})
+    panel_url = ''
+    try:
+        port = int(xui['XUI_PANEL_PORT'])
+        path = xui['XUI_WEB_BASE_PATH'].strip('/')
+        if 1<=port<=65535 and path.isalnum():
+            panel_url = f'http://127.0.0.1:{port}/{path}'
+    except (KeyError,ValueError):
+        pass
+    manager = json.dumps({'apiUrl':data['outline'].get('apiUrl',''),'certSha256':data['outline'].get('certSha256','')},ensure_ascii=False)
+    return render(request,'dashboard',d=data,panel_url=panel_url,manager=manager,notice=request.session.pop('notice',''))
+
+@app.post('/action')
+async def action(request:Request):
+    if not request.session.get('auth'):
+        return PlainTextResponse('Unauthorized',status_code=401)
+    fields = await form(request)
+    if not hmac.compare_digest(fields.get('csrf',''),csrf(request)):
+        return PlainTextResponse('Invalid request',status_code=403)
+    op = fields.get('action')
+    if op=='logout':
+        request.session.clear()
+        return RedirectResponse('/login',status_code=303)
+    if op not in ('restart_socks','rotate_socks'):
+        return PlainTextResponse('Invalid action',status_code=400)
+    try:
+        result = bridge(op)
+        request.session['notice'] = 'Operation completed.' if result.get('ok') else 'Operation failed.'
+    except Exception:
+        request.session['notice'] = 'Operation failed. Check service status locally.'
+    return RedirectResponse('/',status_code=303)
