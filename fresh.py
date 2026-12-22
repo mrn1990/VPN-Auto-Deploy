@@ -68,8 +68,8 @@ def preflight(ip, https):
             'Supply a public IPv4 address assigned to this server.')
     require(sys.platform == 'linux' and os.geteuid() == 0, 'Run on Linux as root.')
     release = platform.freedesktop_os_release()
-    require((release['ID'], release['VERSION_ID']) == ('ubuntu', '24.04')
-            and Path('/run/systemd/system').is_dir(), 'Ubuntu 24.04 with systemd required.')
+    require(release.get('ID') == 'ubuntu' and release.get('VERSION_ID') in ('24.04', '26.04')
+            and Path('/run/systemd/system').is_dir(), 'Ubuntu 24.04 or 26.04 with systemd required.')
     arch = run('dpkg', '--print-architecture')
     require(arch in XHASH, 'Supported CPUs: amd64 and arm64.')
     for path in EXISTING:
@@ -304,7 +304,7 @@ def ask_admin():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('ip',help='Public IPv4 of the new Ubuntu 24.04 host')
+    parser.add_argument('ip',help='Public IPv4 of the new Ubuntu 24.04 or 26.04 host')
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument('--agree-tos', action='store_true',help="Accept Let's Encrypt terms and install HTTPS")
     modes.add_argument('--local-only',action='store_true',help='Keep VPN Control on loopback only')
