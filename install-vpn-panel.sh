@@ -5,7 +5,7 @@ umask 077
 [[ $(id -u) == 0 ]] || { echo 'Run as root.' >&2; exit 1; }
 BASE="$(cd -- "$(dirname -- "$0")" && pwd)"
 . /etc/os-release
-[[ $ID == ubuntu && $VERSION_ID == 24.04 ]] || { echo 'Ubuntu 24.04 required.' >&2; exit 1; }
+[[ $ID == ubuntu && ( $VERSION_ID == 24.04 || $VERSION_ID == 26.04 ) ]] || { echo 'Ubuntu 24.04 or 26.04 required.' >&2; exit 1; }
 for f in /opt/outline/access.txt /etc/x-ui/install-result.env /root/socks5-credentials.txt /etc/socks5-installer.user "$BASE/panel_admin.py" "$BASE/panel/app.py" "$BASE/panel/helper.py" "$BASE/panel/panel.html"; do
     [[ -s $f ]] || { echo "Required file missing: $f" >&2; exit 1; }
 done
