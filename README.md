@@ -1,8 +1,8 @@
 # VPN-Auto-Deploy
 
-## Fresh Ubuntu 24.04 installation
+## Fresh Ubuntu 24.04 / 26.04 installation
 
-Use a **new, disposable Ubuntu Server 24.04 VPS** (amd64 or arm64, systemd, Python 3.12, iproute2, Ubuntu Universe and a public IPv4). This is a first-install path, not an upgrade. It has offline tests but has not yet been validated end to end on a clean VPS. Keep console access and take a snapshot before starting.
+Use a **new, disposable Ubuntu Server 24.04 or 26.04 VPS** (amd64 or arm64, systemd, system Python 3, iproute2, Ubuntu Universe and a public IPv4). This is a first-install path, not an upgrade. Both releases are accepted by the installer, but Ubuntu 26.04 dependency compatibility and end-to-end provisioning have not yet been validated on a clean VPS. Keep console access and take a snapshot before starting.
 
 Run as root, replacing the example address with the new server's actual public IPv4. Review the [Let’s Encrypt terms](https://letsencrypt.org/repository/) first. The HTTPS command accepts those terms, requests a publicly logged IP certificate without a contact email and makes VPN Control reachable from the internet. Use `--local-only` instead of `--agree-tos` to skip public HTTPS and certificate registration.
 
