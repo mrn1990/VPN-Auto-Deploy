@@ -9,6 +9,11 @@ with tempfile.TemporaryDirectory() as d:
     (p/'auth.json').write_text(json.dumps(dict(username='test',salt='abcd',session_key=secrets.token_hex(),password_hash=hashlib.pbkdf2_hmac('sha256',b'test',bytes.fromhex('abcd'),600000).hex())))
     ns={}
     exec(compile(src,'app.py','exec'),ns)
+    xui={'XUI_PANEL_PORT':'60148','XUI_WEB_BASE_PATH':'/abc123/'}
+    assert ns['xui_panel_link'](xui)==('http://127.0.0.1:60148/abc123/',False)
+    assert ns['xui_panel_link'](xui,'1.1.1.1')==('https://1.1.1.1:8444/abc123/',True)
+    assert ns['xui_panel_link'](xui,'127.0.0.1')[1] is False
+    assert ns['xui_panel_link'](dict(xui,XUI_WEB_BASE_PATH='../bad'))==('',False)
     session={}
     def req(**kw):
         async def recv():return dict(type='http.request',body=urlencode(dict(csrf=session.get('csrf',''),password='test',username='test',**kw)).encode())

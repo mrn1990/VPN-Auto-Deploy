@@ -1,0 +1,40 @@
+name: VPN installer offline tests
+on:
+  push:
+    branches: ['fix/xui-public-https']
+  pull_request:
+    branches: ['main']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nginx python3-fastapi python3-uvicorn python3-jinja2 python3-itsdangerous python3-pyotp python3-pil python3-qrcode
+      - name: Check syntax and unit tests
+        run: |
+          bash -n install.sh install-vpn-panel.sh
+          /usr/bin/python3 -m compileall -q panel fresh.py xui_https.py
+          /usr/bin/python3 test_xui_https.py
+          /usr/bin/python3 test_fresh.py
+          /usr/bin/python3 test.py
+      - name: Validate generated NGINX config
+        run: |
+          d=$(mktemp -d)
+          openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=1.1.1.1 -keyout "$d/key" -out "$d/cert" -days 1 >/dev/null 2>&1
+          /usr/bin/python3 - "$d" <<'PY'
+          import sys
+          from pathlib import Path
+          from xui_https import nginx_config
+          d = Path(sys.argv[1])
+          config = nginx_config('1.1.1.1', 60148, 'abc123')
+          config = config.replace('/run/credentials/vpn-xui-tls.service/cert', str(d/'cert'))
+          config = config.replace('/run/credentials/vpn-xui-tls.service/key', str(d/'key'))
+          config = config.replace('/run/vpn-xui-tls', str(d))
+          (d/'nginx.conf').write_text(config)
+          PY
+          /usr/sbin/nginx -t -e stderr -p "$d/" -c "$d/nginx.conf"
