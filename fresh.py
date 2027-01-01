@@ -36,7 +36,9 @@ EXISTING = ('/etc/x-ui', '/usr/local/x-ui', '/etc/default/x-ui', '/usr/bin/x-ui'
             '/etc/vpn-panel', '/opt/vpn-panel', '/var/lib/vpn-panel',
             '/root/vpn-panel-credentials.txt', '/opt/vpn-control-tls',
             '/etc/systemd/system/vpn-control-tls.service', '/etc/letsencrypt',
-            '/opt/vpn-certbot', '/var/lib/docker', '/etc/docker')
+            '/opt/vpn-certbot', '/var/lib/docker', '/etc/docker',
+            '/etc/vpn-xui-tls', '/etc/systemd/system/vpn-xui-tls.service',
+            '/etc/systemd/system/vpn-panel.service.d/20-xui-public.conf')
 stage = 'preflight'
 
 
@@ -79,12 +81,12 @@ def preflight(ip, https):
                 'Account or group already present: ' + name)
     ports = {443, 8765, 60148, 56996, 50443, 50444}
     if https:
-        ports.update([80, 8443])
+        ports.update([80, 8443, 8444])
     for line in run('ss', '-H', '-lntu').splitlines():
         p = line.split()[4].rsplit(':',1)[-1]
         require(not p.isdigit() or int(p) not in ports, 'Port already occupied: ' + p)
     require(all((ROOT/f).is_file() for f in ('panel_admin.py','panel/app.py','panel/panel.html',
-            'panel/helper.py','panel/gateway.py','install-vpn-panel.sh','install.sh')),
+            'panel/helper.py','panel/gateway.py','install-vpn-panel.sh','install.sh','xui_https.py')),
             'Incomplete checkout.')
     return arch
 
@@ -293,7 +295,9 @@ def certify(ip):
     folder = Path('/etc/letsencrypt/live') / ip
     run('bash','install.sh','https',ip,str(folder/'fullchain.pem'),str(folder/'privkey.pem'),
         cwd=ROOT,timeout=240)
-    run('systemctl','is-active','vpn-control-tls','vpn-cert-renew.timer')
+    run('bash','install.sh','xui-https',ip,str(folder/'fullchain.pem'),str(folder/'privkey.pem'),
+        cwd=ROOT,timeout=2400)
+    run('systemctl','is-active','vpn-control-tls','vpn-cert-renew.timer','vpn-xui-tls')
     run('curl','--noproxy','*','-fsS','--connect-to',f'{ip}:8443:127.0.0.1:8443',
         f'https://{ip}:8443/login','-o','/dev/null')
 

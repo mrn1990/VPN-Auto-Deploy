@@ -14,6 +14,7 @@ check)
  systemctl is-active docker x-ui danted
  ;;
 panel) shift; bash install-vpn-panel.sh "$@" ;;
+xui-https) shift; exec /usr/bin/python3 -I xui_https.py "$@" ;;
 https)
  test "$#" = 4 || { echo 'https SERVER_IP FULLCHAIN KEY'; exit 2; }
  test "$(id -u)" = 0

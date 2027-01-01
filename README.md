@@ -15,10 +15,10 @@ From an existing trusted checkout, the shorter command is `bash install.sh fresh
 | Component | New installation defaults |
 | --- | --- |
 | Outline | Seven named keys (01–07) on TCP/UDP 50444. Management API on TCP 50443. Restrict its network access to trusted administrators. |
-| 3X-UI v3.12.0 / Xray | Nine VLESS TCP REALITY profiles (01–09) on TCP 443. Local administration on 127.0.0.1:60148 via SSH forwarding. |
+| 3X-UI v3.12.0 / Xray | Nine VLESS TCP REALITY profiles (01–09) on TCP 443. Administration remains on 127.0.0.1:60148; HTTPS mode adds an isolated TLS proxy on TCP 8444. |
 | Dante | Authenticated TCP SOCKS5 on 56996. Restrict to trusted clients. SOCKS5 does not encrypt credentials. |
 | VPN Control 0.3 | Local TCP 8765. Optional Google Authenticator enrollment after login. |
-| HTTPS mode | Public TCP 8443, plus inbound TCP 80 for short-lived certificate issuance and renewal. Keep TCP 80 free. |
+| HTTPS mode | VPN Control on TCP 8443 and 3X-UI on TCP 8444, plus inbound TCP 80 for certificate issuance and renewal. Keep TCP 80 free. |
 
 Allow required traffic in the provider firewall. No external reachability test is performed. Downloads need access to Ubuntu repositories, GitHub, PyPI, Docker Hub and Quay. The Outline installer and 3X-UI archives are checksum verified. Outline uses its upstream container update policy.
 
@@ -42,7 +42,7 @@ python3 test.py
 
 The check expects the existing service configuration and active Docker, x-ui and danted units. The test uses a temporary account and temporary storage. The panel binds to `127.0.0.1:8765`. For private access, forward this port over SSH and open `http://127.0.0.1:8765/` locally. Keep `/root/vpn-panel-credentials.txt` private.
 
-The dashboard displays server resources, Outline keys, VLESS links and SOCKS5 settings. Manage Outline keys in Outline Manager and V2Ray clients in 3X-UI. Forward the 3X-UI port separately. The HTTPS endpoint below covers VPN Control only.
+The dashboard displays server resources, Outline keys, VLESS links and SOCKS5 settings. Manage Outline keys in Outline Manager and V2Ray clients in 3X-UI. In local-only mode forward the 3X-UI port separately. In HTTPS mode the authenticated dashboard links to 3X-UI through its separate TLS endpoint on TCP 8444, while the upstream HTTP port stays loopback-only.
 
 ### Existing installations and login errors
 
@@ -68,9 +68,25 @@ bash install.sh https "$IP" "/etc/letsencrypt/live/$IP/fullchain.pem" "/etc/lets
 systemctl status vpn-control-tls vpn-cert-renew.timer
 ```
 
-Open `https://<server-ip>:8443/`. The renewal timer checks every six hours and restarts the HTTPS service after renewal. For an existing installation, use `bash install.sh panel` to upgrade the local panel. The HTTPS installer is for initial setup only.
+Open `https://<server-ip>:8443/`. The renewal timer checks every six hours and restarts the HTTPS service after renewal. The initial HTTPS installer is for first setup only. To also enable 3X-UI HTTPS on a server where VPN Control HTTPS already works, follow the upgrade below.
 
-To stop public HTTPS and its renewal timer while retaining local access, run `systemctl disable --now vpn-cert-renew.timer vpn-control-tls`. Review 3X-UI exposure separately. SOCKS5 itself does not encrypt credentials.
+To stop public HTTPS and its renewal timer while retaining local access, run `systemctl disable --now vpn-cert-renew.timer vpn-control-tls vpn-xui-tls` (omit vpn-xui-tls if not installed). SOCKS5 itself does not encrypt credentials.
+
+### Upgrade an existing HTTPS installation: direct 3X-UI access
+
+This is a one-time upgrade, not fresh provisioning. Take a snapshot or back up the existing panel configuration first. It leaves Outline, Xray, Dante and the 3X-UI HTTP listener unchanged. The isolated NGINX service uses the existing trusted IPv4 certificate and restarts with VPN Control TLS after certificate renewal. The distribution default NGINX unit is masked when NGINX is newly installed so it does not occupy TCP 80. Existing NGINX installations are not reconfigured.
+
+```bash
+IP=192.0.2.1  # replace with your public server IP
+git pull --ff-only
+python3 test_xui_https.py
+bash install.sh panel
+bash install.sh xui-https "$IP"
+```
+
+The command validates the local upstream and the existing certificate and verifies the new TLS endpoint locally before writing the dashboard's public address. Custom certificate paths may be supplied as two additional absolute arguments. Allow inbound TCP 8444 in your cloud firewall and host firewall if necessary; restrict administrative access to trusted client addresses where possible. Reload VPN Control and choose **Open 3X-UI securely via HTTPS**, then sign in using its own credentials. The link uses the public IP and the configured private web base path. TCP 60148 must remain loopback-only. External reachability and browser login must be verified from a client; setup does not automatically expose the port through firewalls.
+
+If upgrading fails, inspect `journalctl -u vpn-xui-tls` privately. The installer removes its new unit, configuration and panel drop-in on failure; installed NGINX packages and the default-unit mask can remain. Do not share the generated NGINX configuration (it contains the 3X-UI web base path).
 
 ## Change the SOCKS5 password
 

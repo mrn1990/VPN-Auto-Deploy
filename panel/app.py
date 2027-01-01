@@ -1,4 +1,4 @@
-import hashlib, hmac, json, secrets, subprocess, time
+import hashlib, hmac, ipaddress, json, os, secrets, subprocess, time
 from pathlib import Path
 from urllib.parse import parse_qs
 from fastapi import FastAPI, Request
@@ -169,6 +169,24 @@ async def login(request:Request):
     csrf(request)
     return RedirectResponse('/',status_code=303)
 
+def xui_panel_link(xui, public_ip=''):
+    try:
+        port = int(xui['XUI_PANEL_PORT'])
+        path = xui['XUI_WEB_BASE_PATH'].strip('/')
+        if not 1 <= port <= 65535 or not path.isascii() or not path.isalnum():
+            return '', False
+        if public_ip:
+            try:
+                ip = ipaddress.IPv4Address(public_ip)
+                if ip.is_global and not ip.is_multicast and not ip.is_reserved:
+                    return f'https://{ip}:8444/{path}/', True
+            except ValueError:
+                pass
+        return f'http://127.0.0.1:{port}/{path}/', False
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return '', False
+
+
 @app.get('/',response_class=HTMLResponse)
 def dashboard(request:Request):
     if not signed_in(request):
@@ -178,16 +196,9 @@ def dashboard(request:Request):
     except Exception:
         data = {'errors':{'helper':'Management bridge unavailable.'},'health':{},'outline':{},'outline_clients':[],'xui':{},'v2ray_clients':[],'socks':{}}
     xui = data.get('xui',{})
-    panel_url = ''
-    try:
-        port = int(xui['XUI_PANEL_PORT'])
-        path = xui['XUI_WEB_BASE_PATH'].strip('/')
-        if 1<=port<=65535 and path.isalnum():
-            panel_url = f'http://127.0.0.1:{port}/{path}'
-    except (KeyError,ValueError):
-        pass
+    panel_url, panel_public = xui_panel_link(xui, os.environ.get('VPN_XUI_PUBLIC_IP',''))
     manager = json.dumps({'apiUrl':data['outline'].get('apiUrl',''),'certSha256':data['outline'].get('certSha256','')},ensure_ascii=False)
-    return render(request,'dashboard',d=data,socks_notice=request.session.pop('socks_notice',''),panel_url=panel_url,manager=manager,notice=request.session.pop('notice',''))
+    return render(request,'dashboard',d=data,socks_notice=request.session.pop('socks_notice',''),panel_url=panel_url,panel_public=panel_public,manager=manager,notice=request.session.pop('notice',''))
 
 @app.post('/action')
 async def action(request:Request):
